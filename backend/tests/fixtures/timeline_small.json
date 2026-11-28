@@ -1,0 +1,22 @@
+{
+  "semanticSegments": [
+    {"startTime": "2025-05-19T08:00:00.000+09:00", "endTime": "2025-05-19T10:00:00.000+09:00",
+     "timelinePath": [{"point": "35.6°, 139.7°", "time": "2025-05-19T08:10:00.000+09:00"}]},
+    {"startTime": "2025-05-19T07:00:00.000+09:00", "endTime": "2025-05-19T08:30:00.000+09:00",
+     "visit": {"hierarchyLevel": 0, "probability": 0.9, "topCandidate": {"placeId": "PLACE_HOME", "semanticType": "INFERRED_HOME", "probability": 0.9, "placeLocation": {"latLng": "35.6812362°, 139.7671248°"}}}},
+    {"startTime": "2025-05-19T08:30:00.000+09:00", "endTime": "2025-05-19T10:00:00.000+09:00",
+     "activity": {"start": {"latLng": "35.68°, 139.76°"}, "end": {"latLng": "34.68°, 135.84°"}, "distanceMeters": 20000, "topCandidate": {"type": "IN_PASSENGER_VEHICLE", "probability": 0.9}}},
+    {"startTime": "2025-05-19T10:00:00.000+09:00", "endTime": "2025-05-19T11:00:00.000+09:00",
+     "visit": {"hierarchyLevel": 0, "probability": 0.8, "topCandidate": {"placeId": "PLACE_NARA_PARK", "semanticType": "UNKNOWN", "probability": 0.7, "placeLocation": {"latLng": "34.6851°, 135.8430°"}}}},
+    {"startTime": "2025-05-19T11:00:00.000+09:00", "endTime": "2025-05-19T12:30:00.000+09:00",
+     "visit": {"hierarchyLevel": 0, "probability": 0.8, "topCandidate": {"placeId": "PLACE_NARA_PARK", "semanticType": "UNKNOWN", "probability": 0.7, "placeLocation": {"latLng": "34.6851°, 135.8430°"}}}},
+    {"startTime": "2025-05-19T12:30:00.000+09:00", "endTime": "2025-05-19T13:00:00.000+09:00",
+     "activity": {"start": {"latLng": "34.68°, 135.84°"}, "end": {"latLng": "34.99°, 135.75°"}, "distanceMeters": 500, "topCandidate": {"type": "WALKING", "probability": 0.8}}},
+    {"startTime": "2025-07-21T23:30:00.000+09:00", "endTime": "2025-07-22T00:30:00.000+09:00",
+     "visit": {"hierarchyLevel": 0, "probability": 0.8, "topCandidate": {"placeId": "PLACE_KYOTO_STATION", "semanticType": "UNKNOWN", "probability": 0.6, "placeLocation": {"latLng": "34.9858°, 135.7588°"}}}},
+    {"startTime": "2025-04-11T16:25:14.000+09:00", "endTime": "2025-04-11T21:59:27.000+09:00",
+     "timelineMemory": {"trip": {"distanceFromOriginKms": 55, "destinations": [{"identifier": {"placeId": "PLACE_KYOTO_STATION"}}]}}}
+  ],
+  "rawSignals": [],
+  "userLocationProfile": {}
+}

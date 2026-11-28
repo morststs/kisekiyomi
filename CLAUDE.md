@@ -1,0 +1,126 @@
+# Kisekiyomi（キセキヨミ）
+
+アプリ名は **Kisekiyomi**（「軌跡を読む」から）。旧称「いつどこ」は検索で埋もれるため 2026-11-28 に改名した。
+DB ファイル名 `itudoko.duckdb` は、取り込み直しを避けるため旧名のまま残している（意図的）。
+画面・README・パッケージ名・compose のプロジェクト名（`name: kisekiyomi`）は新しい名前にしてある。
+
+Google マップのタイムライン（スマホからエクスポートした端末保存形式の `Timeline.json`）を取り込み、
+ブラウザのチャットで「いつ・どこへ行ったか」を答える個人用ツール。
+
+- 利用手順: `README.md`
+- セットアップ手順書（LM Studio・Places API・ネットワーク・困ったとき）: `docs/setup-guide.md`
+
+## 構成
+
+| パス | 役割 |
+|---|---|
+| `backend/app/timeline.py` | Timeline.json の解析 → `Visit`（滞在・旅行）。連続する同一 placeId は統合 |
+| `backend/app/text.py` | 検索用の日本語文章（`visit_text`）と、全文検索用の文字 bigram（`bigrams`） |
+| `backend/app/places.py` | Places API (New) による placeId → 地名。DuckDB の `places` テーブルに保存して再利用 |
+| `backend/app/db.py` | DuckDB の接続（vss/fts の読み込み）とスキーマ |
+| `backend/app/ingest.py` | 取り込み CLI（`python -m app.ingest [--retry-failed]`） |
+| `backend/app/search.py` | 期間・地域で絞り込み → ベクトル（cosine）+ BM25 を RRF（k=60）で統合 |
+| `backend/app/chat.py` | LLM による質問の解析（JSON）と回答生成 |
+| `backend/app/llm.py` | LM Studio（OpenAI 互換）の埋め込み・チャット・ping |
+| `backend/app/main.py` | FastAPI: `POST /api/chat`, `GET /api/health` |
+| `frontend/src/App.svelte` | チャット画面（Svelte 5、runes 記法） |
+| `docker-compose.yml` | backend（uvicorn :8000）+ frontend（nginx :8080、`/api/` を backend へ転送） |
+| `data/` | `timeline.json` と `itudoko.duckdb`（git 管理外） |
+
+## コマンド
+
+```bash
+cd backend && uv run pytest -q                 # テスト（36件、約10秒）
+cd frontend && npm install && npm run build    # 画面のビルド確認
+cd frontend && npm run dev                     # 開発サーバー（/api → localhost:8000）
+cd backend && uv run uvicorn app.main:app --reload   # バックエンド単体
+
+docker compose build
+docker compose run --rm backend python -m app.ingest
+docker compose up -d                           # http://localhost:8080
+```
+
+`uv` は Python 3.12 を使う（ホストの python3 は 3.14 なので `uv run` を経由する）。
+
+## データとプライバシー（必ず守る）
+
+- `data/` やユーザーの timeline.json は行動履歴そのもの。**コミットしない・外部サービスへ送らない**（Jev 等にも送らない）
+- 外部へ送ってよいのは placeId だけ（Places API）。OpenStreetMap などの逆ジオコーディングは**ユーザーの判断で削除済み**なので再導入しない
+- テストは `backend/tests/fixtures/timeline_small.json` などの合成データだけを使う。実データのパスをコードやテストに書かない
+- 実データで動作を確かめるときは、地名とベクトルを偽物に差し替え、DB はスクラッチ領域に作って終わったら消す
+
+## Timeline.json（端末保存形式）について
+
+- トップレベルは `semanticSegments` / `rawSignals` / `userLocationProfile`
+- `visit.topCandidate` に入っているのは `placeId`・`semanticType`・`placeLocation.latLng` だけ。**地名・住所は含まれない**
+- 緯度経度は `"35.6812362°, 139.7671248°"` という文字列 → `parse_latlng`
+- セグメントは時系列順とは限らないので、`startTime` で並べ替えてから処理する
+- `timelineMemory.trip.destinations[].identifier.placeId` が旅行のまとめ
+- `ChIJAAAAAAAAAAAR…` は仮の placeId（`frequentPlaces` にだけ出る）。サンプルでは visit には出なかった
+- サンプルの規模: 約 48MB、区間 9,969 件 → 記録 2,603 件、Places 問い合わせ 317 件
+
+## DuckDB の落とし穴（確認済み）
+
+- **fts の既定 `ignore` は日本語を全部消す。** bigram 列に `stemmer='none', stopwords='none', ignore='', strip_accents=0, lower=0` を指定する
+- fts は日本語を分かち書きできないので、文章を文字 bigram にした `text_bigram` 列に索引を張り、検索語も `bigrams()` を通す
+- HNSW 索引をファイルに保存するには `SET hnsw_enable_experimental_persistence = true` が必要（`db.connect` で設定済み）
+- **ベクトル列の `executemany` は極端に遅い**（768 次元で 1 行約 0.1 秒、実データで約 5 分）。`unnest` で Python の値を渡す方法も遅い。
+  `ingest._bulk_insert` のように NDJSON を一時ファイルに書いて `read_json` で一括投入する（2,600 行で約 2 秒）
+- TIMESTAMPTZ を Python に取り出すと `pytz` が必要になる（入れていない）。表示用には `start_local`/`end_local`（オフセット付き ISO 文字列）を使い、SQL で日付を比べる
+- 書き込み接続と読み取り専用接続は同時に開けない。API はリクエストごとに `read_only=True` で開いて閉じる。取り込みはその合間に実行する
+- duckdb は 1.4.4 で固定（vss/fts が動くことを確認済み）。Docker イメージにはビルド時に拡張を入れてある
+
+## 地域での絞り込み
+
+- 都道府県・市区町村は**前方一致**で比べる。部分一致にすると「京都」が「東**京都**」に一致する（公開用にテストデータの自宅を東京にしたときに発覚 → 修正済み）
+- 住所の部分一致は町名向けに残しているが、都道府県名の途中に含まれる場合は除外する
+- 絞り込んだ結果が 0 件なら絞り込みをやめ、似ている順の並べ替えだけにする（「関西」のように住所に無い地域名のため）
+
+## Places API (New)
+
+- `GET https://places.googleapis.com/v1/places/{id}?languageCode=ja`、ヘッダは `X-Goog-Api-Key` と
+  `X-Goog-FieldMask: id,displayName,formattedAddress,addressComponents,types,primaryTypeDisplayName,location`
+- `displayName` を取ると「Place Details Pro」扱いになる（無料枠は毎月 5,000 回。2026-11 時点）
+- 都道府県は `administrative_area_level_1`、市区町村は `locality`（無ければ `administrative_area_level_2`）
+- 404 と 400 は `NOT_FOUND`、429 と 5xx は最大 3 回再試行してから `ERROR`。取れなかった分は「不明な場所」として座標だけ残し、`--retry-failed` を付けたときだけ取り直す
+- 取得済みの placeId には二度と問い合わせない（費用と規約のため）
+
+## LM Studio
+
+- ホストで動かし、コンテナからは `http://host.docker.internal:1234/v1` で呼ぶ（compose の `extra_hosts: host-gateway`）
+- モデル名は `.env` の `EMBEDDING_MODEL` / `CHAT_MODEL` で指定する
+- `text_hash` は「埋め込みモデル名 + 文章」から作るので、モデルを変えるとベクトルは自動で作り直される
+- 質問の解析と回答の**両方**に「今日の日付」を渡す。回答の段階に渡していなかったとき、LLM が「2025年は今年」と思い込み、
+  記録があるのに「去年の記録は無い」と答えた（実データで発生 → 修正済み。回答には検索に使った期間も渡している）
+- 質問の解析では `response_format: json_schema` を使う。400 が返ったらスキーマ指定なしで頼み直し、JSON として読めなければ質問文をそのまま `semantic_query` にする
+- 接続できないときは 503、LM Studio がエラーを返したときは 502。文言は `main.py` の定数を使う
+- コンテナは `TZ=Asia/Tokyo`。質問の解析に渡す「今日の日付」はこの時刻帯で決まる
+
+## 実環境のセットアップで分かったこと（2026-11-28）
+
+- **LM Studio と Bionic を取り違えやすい。** 公式サイトでは別アプリの「Bionic」が目立つように案内されていて、Bionic にはモデル検索や API サーバーの機能が無い。
+  入れるのは LM Studio 本体（左メニューに Chat / Model Server / Library / Model Search がある）
+- LM Studio 0.4 系では「Discover」は **「Model Search」** という名前。サーバーは Developer →「Local Server」で、Status のスイッチを入れる
+- **「Serve on Local Network」は初期状態でオフ。** 「Reachable at」が `127.0.0.1` のままだとコンテナからつながらない
+- **API 識別子はモデル名と一致しない。** 実際の値: `qwen/qwen3-4b-2507`（会話）、`text-embedding-multilingual-e5-large-instruct`（埋め込み、1024 次元）
+- 使っているモデル: 埋め込みは Ralriki の multilingual-e5-large-instruct-GGUF（Q8_0）、会話は lmstudio-community の Qwen3-4B-Instruct-2507（Q4_K_M）。
+  思考モード付きのモデル（`Qwen3-8B` など）は答えに考え中の文章が混ざるので避ける
+- **Docker が LM Studio とは別のマシンで動いている場合**（VS Code の SSH 接続先など）、`host.docker.internal` ではつながらない。
+  `.env` の `LMSTUDIO_BASE_URL` に LM Studio を動かす PC の LAN の住所（`http://<LAN の IP>:1234/v1`）を書く。DHCP だと変わることがある
+- 接続の確認は `docker compose run --rm --no-deps backend python -c "..."` で、`/v1/models` の取得と、埋め込み・会話を1回ずつ呼ぶ
+- 速度の実測（Qwen3-4B Q4_K_M）: CPU のみで毎秒約 4 トークン（1 問に数分かかり、タイムアウトの危険あり）、GPU ありで毎秒約 37 トークン（1 問あたり約 25 秒）。
+  LM Studio のログに出る `failed to fit params ... n_gpu_layers already set` は、全層を GPU に載せる設定のため自動調整を省いたという意味で、問題ない
+- 実データの取り込み結果: 2,603 件・約 185 秒。地名は 317 件中 314 件取得（3 件は NOT_FOUND）
+- Places API キーは「API の制限」で Places API (New) だけに絞る。**キーをチャットに貼らせない**（`.env` にユーザー自身が書く）。
+  キーの有無は `grep -q '^GOOGLE_MAPS_API_KEY=.\+' .env` で確かめ、値は表示しない
+- `data/timeline.json` はユーザーの実データ（外部に送らない）。元ファイルの場所はユーザーに聞く
+
+## 開発の進め方
+
+- バックエンドはテストを先に書く。LM Studio と Places API は、テスト内の偽物（`tests/conftest.py` の `FakeEmbedder`・`FakeHttp`、`test_chat.py` の `FakeChat`）に差し替える
+- FastAPI の依存（`get_settings`・`get_embedder`・`get_chat`・`lmstudio_ok`）は `app.dependency_overrides` で差し替えられる
+- 画面の文言・エラーメッセージは日本語
+- 今は見送っている改善:
+  - multilingual-e5 系モデルの `query:` / `passage:` 接頭辞
+  - チャット処理中に取り込むとデータベースが使用中でエラーになる件
+  - LM Studio が止まっているときに health の応答が最大 2 秒待つ件
