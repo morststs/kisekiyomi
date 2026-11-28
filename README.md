@@ -47,3 +47,7 @@ cd frontend && npm install && npm run dev   # 画面（/api は localhost:8000 �
 - Places API の利用規約では、placeId 以外の内容（名前・住所）の長期保存は原則として認められていません。
   このツールは個人利用として、取得結果を `data/itudoko.duckdb` に保存して再利用します。
 - `data/` には行動履歴が入ります。共有・コミットしないでください（`.gitignore` 済み）。
+
+## ライセンス
+
+[MIT License](LICENSE)
