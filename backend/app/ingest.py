@@ -1,4 +1,4 @@
-"""取り込み: timeline.json → 地名解決 → 文章化 → 埋め込み → DuckDB（vss + fts）。
+"""取り込み: timeline.json → 地名解決 → 文章化 → 埋め込み → DuckDB（ベクトル列 + fts）。
 
 使い方: python -m app.ingest [--retry-failed]
 """
@@ -116,7 +116,9 @@ def run(settings: Settings, embedder: Embedder, http: httpx.Client, retry_failed
     db.init_schema(con, dim)
     _bulk_insert(con, rows, emb, dim)
     con.execute("COMMIT")
-    con.execute("CREATE INDEX visits_hnsw ON visits USING HNSW (embedding) WITH (metric = 'cosine')")
+    # HNSW 索引（vss）は作らない。検索は places と結合するので索引は使われず、結合が無い形にしても
+    # WHERE の絞り込みと組み合わせると候補を取りこぼす（実測: 該当 10 件が 0 件に）。
+    # 総当たり（約 2,600 件で約 0.2 秒）で正確なため、これで十分。
     # ignore は既定値のままにする。ignore = '' にすると 1 文字ずつの索引になり、bigram が効かない（実測で確認）。
     # strip_accents は濁点・半濁点を落とす（実測: 「ガイド」→「カイト」）ので無効にする。
     con.execute("PRAGMA create_fts_index('visits', 'id', 'text_bigram', stemmer = 'none', stopwords = 'none',"

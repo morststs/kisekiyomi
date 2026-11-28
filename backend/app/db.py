@@ -1,7 +1,7 @@
 """DuckDB 接続とスキーマ。"""
 import duckdb
 
-EXTENSIONS = ("vss", "fts")
+EXTENSIONS = ("fts",)
 
 
 def connect(path: str, read_only: bool = False) -> duckdb.DuckDBPyConnection:
@@ -9,7 +9,6 @@ def connect(path: str, read_only: bool = False) -> duckdb.DuckDBPyConnection:
     for ext in EXTENSIONS:
         con.install_extension(ext)
         con.load_extension(ext)
-    con.execute("SET hnsw_enable_experimental_persistence = true")
     return con
 
 

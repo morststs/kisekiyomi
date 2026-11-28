@@ -116,9 +116,8 @@ def test_answer_prompt_has_today_and_period():
     m = FakeChat(["ok"])
     q = Query(date_from=date(2025, 6, 1), date_to=date(2025, 8, 31), semantic_query="x")
     answer(m, "去年の夏に行った場所は？", [h], today=date(2026, 11, 28), query=q)
-    system = m.calls[0][0]["content"]
-    assert "2026-11-28" in system
-    assert "2025-06-01" in system and "2025-08-31" in system
+    assert "2026-11-28" in m.calls[0][0]["content"]
+    assert m.calls[0][-1]["content"].startswith("（期間: 2025年6月1日〜2025年8月31日）")
 
 
 HISTORY = [{"role": "user", "content": "去年の夏に行った場所は？"}, {"role": "assistant", "content": "…"}]
@@ -137,3 +136,28 @@ def test_parse_query_keeps_history_for_follow_up(q):
     m = FakeChat([json.dumps({"semantic_query": "x"})])
     parse_query(m, HISTORY, q, date(2026, 11, 28))
     assert [x["role"] for x in m.calls[0]] == ["system", "user", "assistant", "user"]
+
+
+@pytest.mark.parametrize("question, expected", [
+    ("去年の夏に行った場所は？", "（期間: 2025年6月1日〜2025年8月31日）行った場所は？"),
+    ("先月どこに行った？", "（期間: 2025年6月1日〜2025年8月31日）どこに行った？"),
+    ("昨年の夏は京都に行った？", "（期間: 2025年6月1日〜2025年8月31日）京都に行った？"),
+])
+def test_answer_replaces_relative_period_with_dates(question, expected):
+    """小さいモデルは今日の日付を渡しても「2025年は今年」と思い込むので、相対表現を具体的な期間に置き換えて渡す。"""
+    from app.search import Hit
+    h = Hit(id="1", kind="visit", start="2025-07-21T10:00:00+09:00", end="2025-07-21T11:00:00+09:00",
+            name="京都駅", address="京都府", place_id="P", maps_url="u", text="2025年7月21日(月) 京都駅", score=1.0)
+    m = FakeChat(["ok"])
+    q = Query(date_from=date(2025, 6, 1), date_to=date(2025, 8, 31), semantic_query="x")
+    answer(m, question, [h], today=date(2026, 11, 28), query=q)
+    assert m.calls[0][-1] == {"role": "user", "content": expected}
+
+
+def test_answer_keeps_question_without_period():
+    from app.search import Hit
+    h = Hit(id="1", kind="visit", start="2025-07-21T10:00:00+09:00", end="2025-07-21T11:00:00+09:00",
+            name="京都駅", address="京都府", place_id="P", maps_url="u", text="t", score=1.0)
+    m = FakeChat(["ok"])
+    answer(m, "札幌に行ったのはいつ？", [h], today=date(2026, 11, 28), query=Query(semantic_query="x"))
+    assert m.calls[0][-1] == {"role": "user", "content": "札幌に行ったのはいつ？"}

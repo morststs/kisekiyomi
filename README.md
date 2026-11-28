@@ -5,7 +5,7 @@ Google マップのタイムライン（スマホからエクスポートした 
 
 - 地名: Google Places API（placeId → 施設名・住所）。送るのは placeId だけです
 - 埋め込み・回答: LM Studio（ローカル LLM）
-- 検索: DuckDB（vss によるベクトル検索 + fts による全文検索）
+- 検索: DuckDB（ベクトルの類似度 + fts による全文検索のハイブリッド）
 - 画面: Svelte（http://localhost:8080）
 
 ## 準備

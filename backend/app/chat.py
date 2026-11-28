@@ -16,6 +16,15 @@ NO_HITS = "該当する記録がありません"
 REFERS_BACK = re.compile(r"その|そこ|そっち|それ|同じ|前回|さっき|先ほど|ほかに|他に|じゃあ|続き")
 HISTORY_TURNS = 6
 
+# 回答の段階で取り除く相対的な期間の言い方（例: 「去年の夏に」「先月」「昨年の夏は」）
+RELATIVE_PERIOD = re.compile(
+    r"(一昨年|おととし|去年|昨年|今年|来年|先々月|先月|今月|先週|今週|一昨日|おととい|昨日|今日|最近)"
+    r"(の(春|夏|秋|冬|年末|年始|お盆|正月|ゴールデンウィーク|GW)(休み)?)?(に|は|って|で)?")
+
+
+def _ja_date(d: date) -> str:
+    return f"{d.year}年{d.month}月{d.day}日"
+
 QUERY_SCHEMA = {
     "type": "object",
     "properties": {
@@ -70,12 +79,13 @@ def answer(model: ChatModel, question: str, hits: list[Hit], history: list[dict]
     if not hits:
         return NO_HITS
     records = "\n".join(f"- {h.text}" for h in hits)
-    period = ""
     if query and (query.date_from or query.date_to):
-        f = query.date_from.isoformat() if query.date_from else "（指定なし）"
-        t = query.date_to.isoformat() if query.date_to else "（指定なし）"
-        period = f"以下の記録は、質問の期間を {f} 〜 {t} と解釈して検索した結果です。"
-    prompt = ANSWER_PROMPT.format(today=(today or date.today()).isoformat(), period=period, records=records)
+        # 小さいモデルは今日の日付を渡しても「2025年は今年」と思い込む（実測: 指示文に日付を書いても 4 回中 4 回誤答）。
+        # 相対表現（去年の夏 など）を取り除き、解釈済みの具体的な期間を添えて渡す（実測: 6 回中 0 回誤答）。
+        f = _ja_date(query.date_from) if query.date_from else ""
+        t = _ja_date(query.date_to) if query.date_to else ""
+        question = f"（期間: {f}〜{t}）{RELATIVE_PERIOD.sub('', question, count=1).strip()}"
+    prompt = ANSWER_PROMPT.format(today=(today or date.today()).isoformat(), period="", records=records)
     messages = [{"role": "system", "content": prompt},
                 *(history or [])[-HISTORY_TURNS:], {"role": "user", "content": question}]
     return model.complete(messages).strip()

@@ -5,7 +5,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 # DuckDB 拡張を事前にインストール（実行時にネットワーク不要）
-RUN python -c "import duckdb; c = duckdb.connect(); [c.install_extension(e) for e in ('vss', 'fts')]"
+RUN python -c "import duckdb; c = duckdb.connect(); c.install_extension('fts')"
 COPY app ./app
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

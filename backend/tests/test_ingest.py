@@ -88,3 +88,11 @@ def test_fts_tokyo_does_not_match_kyoto(tmp_path):
     hits = con.execute("SELECT text FROM visits WHERE fts_main_visits.match_bm25(id, ?) IS NOT NULL",
                        [bigrams("東京")]).fetchall()
     assert not any("京都駅" in h[0] for h in hits)
+
+
+def test_ingest_creates_no_hnsw_index(tmp_path):
+    """HNSW 索引は作らない（結合のある検索では使われず、WHERE と組み合わせると取りこぼす。総当たりで十分）。"""
+    s = make_settings(tmp_path)
+    run(s, FakeEmbedder(), FakeHttp().client())
+    con = db.connect(s.db_path, read_only=True)
+    assert con.execute("SELECT count(*) FROM duckdb_indexes() WHERE sql ILIKE '%HNSW%'").fetchone()[0] == 0
