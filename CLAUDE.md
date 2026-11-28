@@ -61,8 +61,14 @@ docker compose up -d                           # http://localhost:8080
 
 ## DuckDB の落とし穴（確認済み）
 
-- **fts の既定 `ignore` は日本語を全部消す。** bigram 列に `stemmer='none', stopwords='none', ignore='', strip_accents=0, lower=0` を指定する
-- fts は日本語を分かち書きできないので、文章を文字 bigram にした `text_bigram` 列に索引を張り、検索語も `bigrams()` を通す
+- **fts は空白で語を区切り、形態素解析はしない。** 空白の無い日本語の文は全体で 1 語になり、「公園」のような一部では検索できない。
+  そこで文章を文字 bigram（空白区切り）にした `text_bigram` 列に索引を張り、検索語も `bigrams()` を通す
+- **`ignore` は既定値のままにする。** `ignore = ''` にすると 1 文字ずつの索引になり、bigram が効かない（「東京」が「京都駅」に一致した）。
+  既定の ignore でも日本語は消えない（以前このファイルに「既定の ignore は日本語を全部消す」と書いていたが、**誤り**だった。2026-11-28 に実測で訂正）
+- **`strip_accents` は無効にする。** 濁点・半濁点を落とす（実測: 「ガイド」→「カイト」）
+- 索引の設定を変えたら、**索引に入った語（`fts_main_visits.dict`）を必ず見る**。「検索でヒットした」だけでは、1 文字索引のような誤りに気づけない（実際に見逃した）。
+  `tests/test_ingest.py` の `test_fts_index_keeps_bigrams` が、bigram のまま入っていることを確かめている
+- 現在の設定: `stemmer='none', stopwords='none', strip_accents=0`（ignore・lower は既定値）。実データで語は約 2,200 個
 - HNSW 索引をファイルに保存するには `SET hnsw_enable_experimental_persistence = true` が必要（`db.connect` で設定済み）
 - **ベクトル列の `executemany` は極端に遅い**（768 次元で 1 行約 0.1 秒、実データで約 5 分）。`unnest` で Python の値を渡す方法も遅い。
   `ingest._bulk_insert` のように NDJSON を一時ファイルに書いて `read_json` で一括投入する（2,600 行で約 2 秒）
@@ -92,6 +98,9 @@ docker compose up -d                           # http://localhost:8080
 - `text_hash` は「埋め込みモデル名 + 文章」から作るので、モデルを変えるとベクトルは自動で作り直される
 - 質問の解析と回答の**両方**に「今日の日付」を渡す。回答の段階に渡していなかったとき、LLM が「2025年は今年」と思い込み、
   記録があるのに「去年の記録は無い」と答えた（実データで発生 → 修正済み。回答には検索に使った期間も渡している）
+- **質問の解析に前の会話を渡すと、小さいモデルは前の質問の期間を勝手に引き継ぐ**（「去年の夏に行った場所は？」の後に「札幌に行ったのはいつ？」→ 2025 年夏で検索して「記録なし」）。
+  指示文で「引き継がない」と書いても Qwen3-4B は守らなかった。そこで `chat.REFERS_BACK`（「その」「そこ」「同じ」など前の話題を指す言葉）が
+  質問に含まれるときだけ前の会話を渡すようにした。「では」は「札幌では」のように普通の質問にも出るので入れない。回答の段階には常に会話を渡す
 - 質問の解析では `response_format: json_schema` を使う。400 が返ったらスキーマ指定なしで頼み直し、JSON として読めなければ質問文をそのまま `semantic_query` にする
 - 接続できないときは 503、LM Studio がエラーを返したときは 502。文言は `main.py` の定数を使う
 - コンテナは `TZ=Asia/Tokyo`。質問の解析に渡す「今日の日付」はこの時刻帯で決まる
@@ -120,7 +129,11 @@ docker compose up -d                           # http://localhost:8080
 - バックエンドはテストを先に書く。LM Studio と Places API は、テスト内の偽物（`tests/conftest.py` の `FakeEmbedder`・`FakeHttp`、`test_chat.py` の `FakeChat`）に差し替える
 - FastAPI の依存（`get_settings`・`get_embedder`・`get_chat`・`lmstudio_ok`）は `app.dependency_overrides` で差し替えられる
 - 画面の文言・エラーメッセージは日本語
+- 「ヒットした」「答えが出た」だけで正しいと判断しない。小さなテストデータでは見えず、実データやデータの中身を見て初めて分かった誤りが多い
+  （executemany の遅さ、回答の段階の日付、京都/東京都、会話履歴による期間の引き継ぎ、fts の 1 文字索引）
 - 今は見送っている改善:
+  - 期間と地域の両方で 0 件のとき、地域の条件を外して検索する（期間の条件を外すほうが自然な場合がある。「去年の夏に札幌行った？」で○○以外の記録をもとに答えうる）
+  - 地域名を含まない施設名だけの質問（例: 施設名＋「乗ったのはいつ？」）は絞り込まれず、似ている順に 30 件まで埋めるので、無関係な記録（生活圏のお店など）が根拠に混ざる
   - multilingual-e5 系モデルの `query:` / `passage:` 接頭辞
   - チャット処理中に取り込むとデータベースが使用中でエラーになる件
   - LM Studio が止まっているときに health の応答が最大 2 秒待つ件

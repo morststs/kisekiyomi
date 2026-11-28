@@ -67,3 +67,24 @@ def test_ingest_scales_to_real_data_size(tmp_path):
     st = run(s, BigEmb(), http)
     assert st.visits == 600
     assert time.monotonic() - started < 15
+
+
+def test_fts_index_keeps_bigrams(tmp_path):
+    """全文検索の索引に 2 文字の語がそのまま入り、1 文字ずつに分解されない。"""
+    s = make_settings(tmp_path)
+    run(s, FakeEmbedder(), FakeHttp().client())
+    con = db.connect(s.db_path, read_only=True)
+    terms = {r[0] for r in con.execute("SELECT term FROM fts_main_visits.dict").fetchall()}
+    assert {"公園", "奈良", "京都"} <= terms
+    assert "公" not in terms and "園" not in terms
+
+
+def test_fts_tokyo_does_not_match_kyoto(tmp_path):
+    """「東京」の bigram（東京）は「京都駅」の記録に一致しない。"""
+    from app.text import bigrams
+    s = make_settings(tmp_path)
+    run(s, FakeEmbedder(), FakeHttp().client())
+    con = db.connect(s.db_path, read_only=True)
+    hits = con.execute("SELECT text FROM visits WHERE fts_main_visits.match_bm25(id, ?) IS NOT NULL",
+                       [bigrams("東京")]).fetchall()
+    assert not any("京都駅" in h[0] for h in hits)

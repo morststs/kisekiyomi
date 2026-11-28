@@ -1,5 +1,6 @@
 """質問の解析（期間・地域・キーワード抽出）と回答生成。"""
 import json
+import re
 from datetime import date
 
 import openai
@@ -9,6 +10,10 @@ from app.llm import ChatModel
 from app.search import Hit, Query
 
 NO_HITS = "該当する記録がありません"
+
+# 前の話題を指す言葉。これが無い質問は独立した質問とみなし、検索条件の解析に前の会話を渡さない
+# （小さいモデルは前の質問の期間を勝手に引き継ぐため。指示文で禁止しても守られなかった）
+REFERS_BACK = re.compile(r"その|そこ|そっち|それ|同じ|前回|さっき|先ほど|ほかに|他に|じゃあ|続き")
 HISTORY_TURNS = 6
 
 QUERY_SCHEMA = {
@@ -44,8 +49,9 @@ ANSWER_PROMPT = """あなたはユーザーの位置履歴（Google マップの
 
 
 def parse_query(model: ChatModel, history: list[dict], question: str, today: date) -> Query:
+    context = history[-HISTORY_TURNS:] if REFERS_BACK.search(question) else []
     messages = [{"role": "system", "content": PARSE_PROMPT.format(today=today.isoformat())},
-                *history[-HISTORY_TURNS:], {"role": "user", "content": question}]
+                *context, {"role": "user", "content": question}]
     try:
         raw = model.complete(messages, json_schema=QUERY_SCHEMA)
     except openai.BadRequestError:

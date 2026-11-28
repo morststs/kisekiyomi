@@ -117,8 +117,10 @@ def run(settings: Settings, embedder: Embedder, http: httpx.Client, retry_failed
     _bulk_insert(con, rows, emb, dim)
     con.execute("COMMIT")
     con.execute("CREATE INDEX visits_hnsw ON visits USING HNSW (embedding) WITH (metric = 'cosine')")
+    # ignore は既定値のままにする。ignore = '' にすると 1 文字ずつの索引になり、bigram が効かない（実測で確認）。
+    # strip_accents は濁点・半濁点を落とす（実測: 「ガイド」→「カイト」）ので無効にする。
     con.execute("PRAGMA create_fts_index('visits', 'id', 'text_bigram', stemmer = 'none', stopwords = 'none',"
-                " ignore = '', strip_accents = 0, lower = 0, overwrite = 1)")
+                " strip_accents = 0, overwrite = 1)")
     con.execute("CHECKPOINT")
     con.close()
 

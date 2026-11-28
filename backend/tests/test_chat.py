@@ -119,3 +119,21 @@ def test_answer_prompt_has_today_and_period():
     system = m.calls[0][0]["content"]
     assert "2026-11-28" in system
     assert "2025-06-01" in system and "2025-08-31" in system
+
+
+HISTORY = [{"role": "user", "content": "去年の夏に行った場所は？"}, {"role": "assistant", "content": "…"}]
+
+
+@pytest.mark.parametrize("q", ["札幌に行ったのはいつ？", "札幌ではどこに行った？", "大阪で行ったお店は？"])
+def test_parse_query_ignores_history_for_independent_question(q):
+    """前の話題を指さない質問では、前の会話（期間など）を解析に渡さない。"""
+    m = FakeChat([json.dumps({"semantic_query": "札幌", "area_keywords": ["札幌"]})])
+    parse_query(m, HISTORY, q, date(2026, 11, 28))
+    assert [x["role"] for x in m.calls[0]] == ["system", "user"]
+
+
+@pytest.mark.parametrize("q", ["そのときに京都には行った？", "そこには何回行った？", "同じ時期に大阪は？", "その日の夜はどこにいた？"])
+def test_parse_query_keeps_history_for_follow_up(q):
+    m = FakeChat([json.dumps({"semantic_query": "x"})])
+    parse_query(m, HISTORY, q, date(2026, 11, 28))
+    assert [x["role"] for x in m.calls[0]] == ["system", "user", "assistant", "user"]
